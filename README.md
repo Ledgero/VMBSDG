@@ -96,6 +96,8 @@ Make sure you have downloaded the pre-trained weights (see [Pre-trained Weights]
 
 ### SynLoc
 
+Run the [SynLoc generation demo](generation/README.md) to build a procedural street scene from real OpenStreetMap layouts, render RGB-D, and generate filtered pairs with Algorithm 1.
+
 Dataset link: [Baidu Netdisk](https://pan.baidu.com/s/1_2v912GbhjP0P7J-8GbcZg?pwd=pvjq)
 
 ### MegaDepth

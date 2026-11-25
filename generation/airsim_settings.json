@@ -1,0 +1,10 @@
+{
+  "SettingsVersion": 1.2,
+  "SimMode": "ComputerVision",
+  "CameraDefaults": {
+    "CaptureSettings": [
+      {"ImageType": 0, "Width": 960, "Height": 540, "FOV_Degrees": 90},
+      {"ImageType": 1, "Width": 960, "Height": 540, "FOV_Degrees": 90}
+    ]
+  }
+}

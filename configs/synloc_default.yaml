@@ -62,7 +62,7 @@ initial_pose:
     yaw_cap_c_deg: 90                           # yaw offset cap U(0, c)
 
 offset_pose:
-  default_strategy: wander                      # default offset-acquisition strategy
+  default_strategy: both                      # default offset-acquisition strategy
   wander:                                       # Wander: walk-around-the-target capture
     radius_m: [1, 5]                            # radial offset distance range
     azimuth_deg: [0, 360]                       # azimuth sampling range

@@ -1,0 +1,48 @@
+seed: 42
+height_range_m: [2, 12]
+wander_look_at_m: 20
+min_footprint_m2: 12
+capture_inset_m: 20
+capture_building_clearance_m: 2.5
+view_quality:
+  center_clearance_m: 3.0
+  facade_distance_m: 18.0
+  max_near_facade_fraction: 0.60
+  min_valid_fraction: 0.18
+sidewalk_width_m: 1.25
+road_width_m:
+  default: 6
+  primary: 12
+  secondary: 9
+  tertiary: 8
+  residential: 6
+  service: 4
+  pedestrian: 5
+  footway: 2
+  cycleway: 2.5
+  path: 1.5
+gis_styles:
+  default:
+    floors: [2, 5]
+    floor_height_m: 3.2
+    window_spacing_m: 3.1
+    wall_color: [175, 169, 155]
+    roof_color: [126, 89, 75]
+    window_color: [53, 74, 100]
+  commercial:
+    floors: [4, 8]
+    floor_height_m: 3.9
+    window_spacing_m: 2.7
+    wall_color: [141, 158, 174]
+    window_recess_m: 0.12
+    roof_color: [95, 104, 111]
+    window_color: [61, 100, 124]
+    roof_terrace_m: 1.2
+  apartments:
+    floors: [3, 7]
+    floor_height_m: 3.0
+    window_spacing_m: 3.2
+    wall_color: [193, 182, 163]
+    window_recess_m: 0.21
+    roof_color: [130, 108, 90]
+    window_color: [97, 119, 129]
