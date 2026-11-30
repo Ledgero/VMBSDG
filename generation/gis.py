@@ -121,8 +121,17 @@ def _building(mesh, polygon, properties, style, rng):
     floor_height = style["floor_height_m"]
     levels = max(1, round(_number(properties.get("building:levels")) or rng.integers(
         style["floors"][0], style["floors"][1] + 1)))
-    height = _number(properties.get("height")) or levels * floor_height
+    ground_height = style.get("ground_floor_height_m", floor_height)
+    height = _number(properties.get("height")) or (levels * floor_height + (ground_height - floor_height))
     levels = min(levels, max(1, int(height / .6)))
+    if levels == 1:
+        ground_height = height
+    else:
+        ground_height = min(ground_height, height - .6 * (levels - 1))
+    upper_height = (height - ground_height) / max(1, levels - 1)
+    wwr = style.get("window_to_wall_ratio")
+    if wwr is not None and not 0 <= wwr <= .5:
+        raise ValueError("window_to_wall_ratio must be between 0 and 0.5")
     polygon = orient_polygons(polygon)
     tint = rng.uniform(.87, 1.09)
     wall = tuple(min(255, int(channel * tint)) for channel in style["wall_color"])
@@ -159,25 +168,46 @@ def _building(mesh, polygon, properties, style, rng):
             columns = max(1, round(length / style["window_spacing_m"]))
             recess = style.get("window_recess_m", .16)
             for floor in range(levels):
-                low, high = height * floor / levels, height * (floor + 1) / levels
+                if "ground_floor_height_m" not in style:
+                    low, high = height * floor / levels, height * (floor + 1) / levels
+                elif floor == 0:
+                    low, high = 0., ground_height
+                else:
+                    low = ground_height + (floor - 1) * upper_height
+                    high = ground_height + floor * upper_height
                 storey = high - low
                 sill = low + (.17 if floor == 0 else .28) * storey
                 lintel = high - .21 * storey
                 band = high - min(.16, .08 * storey)
                 masonry = base if floor == 0 else wall
+                if wwr is not None:
+                    if not floor or wwr == 0:
+                        panel(0, 1, low, band, masonry)
+                        panel(0, 1, band, high, trim)
+                        continue
+                    sill = low + .12 * storey
+                    lintel = high - .10 * storey
+                frame_height = min(.08, (lintel - sill) / 4 if wwr is None else .10 * storey)
                 panel(0, 1, low, sill, masonry)
                 panel(0, 1, lintel, band, masonry)
                 panel(0, 1, band, high, trim)
                 cursor = 0
                 for col in range(columns):
-                    left, right = (col + .17) / columns, (col + .83) / columns
+                    if wwr is None:
+                        left, right = (col + .17) / columns, (col + .83) / columns
+                    else:
+                        # Choose aperture width for the net glass area, including mullion loss.
+                        glass_width = wwr * storey / (columns * (lintel - sill - 2*frame_height))
+                        frame_width = min(.09 / length, glass_width / 4, (1 / columns - glass_width) / 3)
+                        half_width = (glass_width + 3 * frame_width) / 2
+                        center = (col + .5) / columns
+                        left, right = center - half_width, center + half_width
                     panel(cursor, left, sill, lintel, masonry)
                     corners = ((left, sill), (right, sill), (right, lintel), (left, lintel))
                     for (u, z), (v, w) in zip(corners, corners[1:] + corners[:1]):
                         mesh.quad(point(u, z), point(v, w), point(v, w, recess),
                                   point(u, z, recess), trim)
-                    edge = min(.09 / length, (right-left) / 4)
-                    frame_height = min(.08, (lintel-sill) / 4)
+                    edge = min(.09 / length, (right-left) / 4) if wwr is None else frame_width
                     inner_left, inner_right = left+edge, right-edge
                     inner_low, inner_high = sill+frame_height, lintel-frame_height
                     middle = (left + right) / 2
@@ -201,12 +231,56 @@ def _tree(mesh, point):
         mesh.triangle((b, a, (x, y, 1.3)), (48, 87, 49))
 
 
+def _style_selector(rules, rng):
+    weights = rules.get("building_style_weights")
+    if weights is None:
+        return lambda tag: tag if tag in rules["gis_styles"] else "default"
+    names = tuple(weights)
+    probabilities = np.array(list(weights.values()), dtype=float)
+    if not names or not set(names) <= rules["gis_styles"].keys() or not np.isfinite(probabilities).all() or (probabilities < 0).any() or probabilities.sum() <= 0:
+        raise ValueError("building_style_weights requires known styles and nonnegative weights with a positive sum")
+    probabilities /= probabilities.sum()
+    return lambda tag: str(rng.choice(names, p=probabilities))
+
+
+def _green_tree_points(layout, excluded, density, rng):
+    if not np.isfinite(density) or density < 0:
+        raise ValueError("vegetation_trees_per_100_m2 must be finite and nonnegative")
+    greens = unary_union([shape for kind, shape in layout if kind == "green_areas"])
+    eligible = greens.difference(excluded.buffer(1.5)).buffer(-1.5)
+    if eligible.is_empty:
+        return
+    existing = [shape for kind, shape in layout if kind == "trees" and eligible.covers(shape)]
+    remaining = max(0, round(eligible.area * density / 100) - len(existing))
+    if not remaining:
+        return
+    occupied = unary_union([shape.buffer(3) for kind, shape in layout if kind == "trees"])
+    for area in polygons(eligible):
+        spacing = (100 / density)**.5
+        xmin, ymin, xmax, ymax = area.bounds
+        x_offset, y_offset = rng.uniform(0, spacing, 2)
+        for x in np.arange(xmin + x_offset, xmax, spacing):
+            for y in np.arange(ymin + y_offset, ymax, spacing):
+                point = Point(x, y)
+                if area.covers(point) and not occupied.covers(point):
+                    yield point
+                    remaining -= 1
+                    if not remaining:
+                        return
+
+
 def build_gis_scene(path, rules):
     features, region, metadata = _read_osm(path)
     rng = np.random.default_rng(rules["seed"])
     mesh, counts = Mesh(), Counter()
     mesh.surface(region.buffer(20), -.05, (166, 158, 142))
     styles = rules["gis_styles"]
+    rule_rng = np.random.default_rng(rules["seed"])
+    select_style = _style_selector(rules, rule_rng)
+    simplification = rules.get("footprint_simplify_m", 0)
+    if not np.isfinite(simplification) or simplification < 0:
+        raise ValueError("footprint_simplify_m must be finite and nonnegative")
+    style_counts = Counter()
     widths = rules["road_width_m"]
     layout = []
     for geometry, properties in features:
@@ -219,10 +293,13 @@ def build_gis_scene(path, rules):
         if geometry.is_empty:
             continue
         if kind == "buildings":
-            style = styles.get(properties["building"], styles["default"])
             for footprint in polygons(geometry):
                 if footprint.area >= rules["min_footprint_m2"]:
-                    _building(mesh, footprint, properties, style, rng)
+                    if simplification:
+                        footprint = footprint.simplify(simplification, preserve_topology=True)
+                    style_name = select_style(properties["building"])
+                    _building(mesh, footprint, properties, styles[style_name], rng)
+                    style_counts[style_name] += 1
                     counts[kind] += 1
                     layout.append((kind, footprint))
         elif kind in ("roads", "green_areas"):
@@ -244,6 +321,16 @@ def build_gis_scene(path, rules):
         for ring in (polygon.exterior, *polygon.interiors):
             for a, b in zip(ring.coords[:-1], ring.coords[1:]):
                 mesh.quad((*a, .01), (*b, .01), (*b, .15), (*a, .15), (142, 142, 138))
+    density = rules.get("vegetation_trees_per_100_m2", 0)
+    if density:
+        new_trees = list(_green_tree_points(layout, road_surface.union(buildings).union(pavement), density, rule_rng))
+        for point in new_trees:
+            _tree(mesh, point)
+            counts["trees"] += 1
+            layout.append(("trees", point))
+        metadata["procedural_trees"] = len(new_trees)
+    if "building_style_weights" in rules:
+        metadata["building_style_counts"] = dict(style_counts)
     metadata.update(feature_counts=dict(counts), triangle_count=len(mesh.triangles), bounds_m=list(region.bounds))
     return mesh.arrays(), metadata, layout
 

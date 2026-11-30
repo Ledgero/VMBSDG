@@ -139,7 +139,7 @@ def main():
                    accepted=counts["accepted"], low_overlap=counts["low_overlap"],
                    imbalance=counts["imbalance"],
                    view_quality_rejections={reason: counts[reason] for reason in
-                                            ("close_obstruction", "near_facade", "sparse_geometry")},
+                                            ("close_obstruction", "near_facade", "sparse_geometry", "ground_dominated")},
                    per_strategy={mode: counts[f"{mode}_candidates"] for mode in modes})
     (root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))

@@ -76,3 +76,21 @@ class ViewQualityTests(unittest.TestCase):
         k = intrinsics(64, 48, 90)
         self.assertEqual(view_quality(np.full((48, 64), 6.), pose, k, limits)["reason"], "near_facade")
         self.assertIsNone(view_quality(np.full((48, 64), 24.), pose, k, limits)["reason"])
+
+    def test_ground_dominance_rejects_downward_view_but_not_a_roof(self):
+        from generation.geometry import intrinsics, view_quality
+
+        limits = dict(center_clearance_m=3., facade_distance_m=18.,
+                      max_near_facade_fraction=.60, min_valid_fraction=.18,
+                      max_ground_fraction=.55, ground_height_tolerance_m=.23)
+        k = intrinsics(64, 36, 90)
+        y = (np.arange(36)[:, None] - k[1, 2]) / k[1, 1]
+        pose = camera_pose([0, 0, 7], 0, 40, 0)
+        z_direction = y*pose[1, 2]+pose[2, 2]
+        depth = np.broadcast_to(-7 / z_direction, (36, 64))
+        ground = view_quality(depth, pose, k, limits)
+        self.assertEqual(ground["reason"], "ground_dominated")
+        self.assertAlmostEqual(ground["ground_fraction"], 1.)
+        roof = view_quality(depth, camera_pose([0, 0, 27], 0, 40, 0), k, limits)
+        self.assertIsNone(roof["reason"])
+        self.assertAlmostEqual(roof["ground_fraction"], 0.)

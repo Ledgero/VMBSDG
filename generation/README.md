@@ -4,8 +4,9 @@
 
 The GIS demo imports building polygons (including courtyards), road centerlines,
 mapped green areas and mapped tree points from OpenStreetMap. It projects each
-snapshot into local UTM metres. The Python rule evaluator expands each building
-polygon into floors, facade panels and windows, and a roof. OSM height and level
+snapshot into local UTM metres. The [Python procedural modeler](gis.py) uses
+parameters from [gis_rules.yaml](gis_rules.yaml) to generate floors, facade
+panels, windows, and a roof for each building polygon. OSM height and level
 tags take precedence where present; the sample rule file supplies seeded floor
 counts and class-specific roofs and materials elsewhere. Road surfaces follow
 the buffered centerlines, using mapped widths where present and rule widths
@@ -21,6 +22,9 @@ and triangle visibility as the exported RGB-D frames. OBJ/MTL contains the
 detailed geometry and base colors. The CPU shading is applied at capture
 time.
 
+[configs/cfg_rules.txt](../configs/cfg_rules.txt) is a modeling-rule reference.
+The demo loads its YAML parameters through `--rules`.
+
 ```sh
 python -m pip install -r generation/requirements.txt
 OPENBLAS_NUM_THREADS=1 python -m generation --osm generation/maps/berlin.osm --size 320 180 --output ./synloc-berlin
@@ -34,6 +38,14 @@ local origin, source SHA-256, feature counts and triangle count. Use
 `--scene-only` to export the mesh and layout without rendering all candidates,
 or pass a modified copy of [gis_rules.yaml](gis_rules.yaml) as `--rules` to
 compare outputs on the same map.
+
+To run the [city rules profile](../configs/cfg_rules_city.yaml) on the bundled
+Paris map:
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m generation --osm generation/maps/paris.osm \
+  --rules configs/cfg_rules_city.yaml --size 160 90 --output ./synloc-paris-city
+```
 
 To download another small region, give a longitude/latitude bounding box
 in west, south, east, north order:
@@ -56,7 +68,9 @@ mode for each base pose. Select a single strategy using `--strategy wander`,
 
 The GIS demo snaps regular grid positions to mapped road space with a
 minimum building setback. A separate per-view check screens sparse views,
-close central obstructions, and frames dominated by nearby vertical surfaces.
+close central obstructions, and frames dominated by nearby vertical surfaces
+or ground. The street demo estimates ground coverage by back-projecting
+depth into the local scene frame.
 Its thresholds are in `gis_rules.yaml`. The candidate log gives these
 per-view metrics and the independent Covisibility-Filter outcome.
 

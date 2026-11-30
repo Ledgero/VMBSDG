@@ -27,8 +27,6 @@ attr mix_town     = "residential:0.7, modern_commercial:0.2, landscape:0.1"
 attr mix_district = "residential:0.5, modern_commercial:0.4, landscape:0.1"
 attr mix_city     = "residential:0.3, modern_commercial:0.6, landscape:0.1"
 
-attr roofTypes = "flat, gable, hip"
-
 attr roadsFromGIS       = true
 attr vegetationEnabled  = true
 attr vegetationDensity  = 0.2
@@ -55,10 +53,7 @@ Building -->
 Mass -->
     comp(f){ top : Roof | side : Facade | bottom : NIL }
 
-Roof -->
-    case style == "modern_commercial" : flatRoof
-    case style == "residential"       : pickRoof(roofTypes)
-    else                              : flatRoof
+Roof --> flatRoof
 
 Facade -->
     split(v){ groundFloorHeight : GroundFloor | ~fh* : UpperFloor }*

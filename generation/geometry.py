@@ -96,7 +96,7 @@ def candidates(anchors, config, seed, modes):
 
 
 def view_quality(depth, pose, calibration, limits):
-    """Measure obstruction and nearby vertical surfaces on a fixed-size sample grid."""
+    """Measure obstruction, nearby facades, and ground coverage on a fixed-size grid."""
     height, width = depth.shape
     y = np.linspace(0, height - 1, min(height, 48), dtype=int)
     x = np.linspace(0, width - 1, min(width, 64), dtype=int)
@@ -115,14 +115,20 @@ def view_quality(depth, pose, calibration, limits):
     cells = valid[:-1, :-1] & valid[:-1, 1:] & valid[1:, :-1]
     near = (sampled[:-1, :-1] < limits["facade_distance_m"])
     nearby_facade = float(np.count_nonzero(cells & near & vertical) / max(1, cells.size))
+    world_z = (points - pose[:3, 3]) @ pose[:3, 2]
+    ground = valid & (np.abs(world_z) <= limits.get("ground_height_tolerance_m", .23))
+    ground_fraction = float(ground.mean())
     valid_fraction = float(valid.mean())
     if valid_fraction < limits["min_valid_fraction"]:
         reason = "sparse_geometry"
     elif close_center >= .5:
         reason = "close_obstruction"
+    elif ground_fraction >= limits.get("max_ground_fraction", np.inf):
+        reason = "ground_dominated"
     elif nearby_facade >= limits["max_near_facade_fraction"]:
         reason = "near_facade"
     else:
         reason = None
     return dict(reason=reason, nearby_facade_fraction=nearby_facade,
-                close_center_fraction=close_center, valid_fraction=valid_fraction)
+                close_center_fraction=close_center, valid_fraction=valid_fraction,
+                ground_fraction=ground_fraction)

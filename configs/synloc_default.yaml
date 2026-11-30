@@ -27,11 +27,11 @@ scenes:
       level: city                               # city-level
       scenes: 202                               # number of scenes
 
-procedural_modeling:
+procedural_modeling:                            # Reference metadata; the demo loads modeling parameters via --rules
   gis_source: OpenStreetMap                     # GIS source for building/road layout
   gis_license: ODbL                             # GIS data license
   grammar: CGA                                  # procedural modeling grammar
-  cfg_rules_file: configs/cfg_rules.txt         # CFG modeling rules file
+  cfg_rules_file: configs/cfg_rules.txt         # Reference description; unused by the demo
   randomize_building_height: true               # randomize building heights for diversity
   seed: 42                                      # modeling random seed
 
