@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 import yaml
 
-from .geometry import candidates, intrinsics, overlap, rejection, view_quality
+from .geometry import candidates, corner_candidates, intrinsics, overlap, rejection, view_quality
 
 HERE = Path(__file__).resolve().parent
 
@@ -24,6 +24,9 @@ def main():
     parser.add_argument("--osm", type=Path, required=True, help="OpenStreetMap XML snapshot with map bounds")
     parser.add_argument("--scene-only", action="store_true", help="Export the scene without capturing candidate pairs")
     parser.add_argument("--config", type=Path, default=HERE.parent / "configs/synloc_default.yaml")
+    parser.add_argument("--sampling", choices=("auto", "corner", "grid"), default="auto",
+                        help="Auto uses the corner for the bundled Paris map and default rules")
+    parser.add_argument("--corner-count", type=int, default=360, help="Number of corner candidates")
     parser.add_argument("--strategy", choices=("wander", "zoom", "both"), help="Override the configured offset strategy")
     parser.add_argument("--backend", choices=("cpu", "airsim"), default="cpu")
     parser.add_argument("--airsim-host", default="127.0.0.1")
@@ -32,11 +35,24 @@ def main():
     width, height = args.size
     if min(width, height) < 1:
         parser.error("Image dimensions must be positive")
+    if args.corner_count < 1:
+        parser.error("--corner-count must be positive")
+    preset = json.loads((HERE / "paris_corner.json").read_text())
+    source_hash = hashlib.sha256(args.osm.read_bytes()).hexdigest()
+    matching_map = source_hash == preset["source_sha256"]
+    use_corner = args.sampling == "corner" or (
+        args.sampling == "auto" and matching_map and not args.rules and not args.strategy
+    )
+    if use_corner and not matching_map:
+        parser.error("corner sampling requires the bundled Paris map snapshot")
+    if use_corner and args.strategy not in (None, "wander"):
+        parser.error("corner sampling uses Wander; use --sampling grid for Zoom or both")
+    sampling = "corner" if use_corner else "grid"
     config = yaml.safe_load(args.config.read_text())
     default_strategy = config["offset_pose"]["default_strategy"]
-    if args.strategy is None and default_strategy not in ("wander", "zoom", "both"):
+    if not use_corner and args.strategy is None and default_strategy not in ("wander", "zoom", "both"):
         parser.error("offset_pose.default_strategy must be wander, zoom or both")
-    strategy = args.strategy or default_strategy
+    strategy = "wander" if use_corner else args.strategy or default_strategy
     modes = ("wander", "zoom") if strategy == "both" else (strategy,)
     rules_path = args.rules or HERE / "gis_rules.yaml"
     rules = yaml.safe_load(rules_path.read_text())
@@ -70,7 +86,7 @@ def main():
     root.mkdir(parents=True, exist_ok=False)
     for folder in ("image", "depth", "index"):
         (root / folder).mkdir()
-    metadata["input_sha256"] = hashlib.sha256(args.osm.read_bytes()).hexdigest()
+    metadata["input_sha256"] = source_hash
     metadata["capture_bounds_m"] = bounds
     export_mesh(triangles, colors, root / "street.obj")
     export_layout(layout, metadata["bounds_m"], root / "layout.png")
@@ -80,14 +96,22 @@ def main():
     (root / "capture_config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     if args.scene_only:
         return
-    anchors = capture_anchors(layout, bounds, config["initial_pose"]["grid_step_m"],
-                              rules["capture_building_clearance_m"])
-    metadata["capture_anchors_xy_m"] = [anchor.tolist() for anchor in anchors]
+    metadata["sampling"] = sampling
+    if use_corner:
+        metadata["corner_preset"] = preset
+        metadata["corner_count"] = args.corner_count
+        planned_pairs = corner_candidates(np.asarray(preset["world_to_camera"]),
+                                          args.corner_count, rules["seed"])
+    else:
+        anchors = capture_anchors(layout, bounds, config["initial_pose"]["grid_step_m"],
+                                  rules["capture_building_clearance_m"])
+        metadata["capture_anchors_xy_m"] = [anchor.tolist() for anchor in anchors]
+        planned_pairs = candidates(anchors, config, rules["seed"], modes)
     (root / "scene.json").write_text(json.dumps(metadata, indent=2) + "\n")
     poses, calibration, images, depths, pairs = [], [], [], [], []
     counts = Counter()
     with (root / "candidates.jsonl").open("w") as log:
-        for index, (mode, first, second) in enumerate(candidates(anchors, config, rules["seed"], modes)):
+        for index, (mode, first, second) in enumerate(planned_pairs):
             frames = []
             for planned_pose in (first, second):
                 if capture is None:
@@ -134,7 +158,7 @@ def main():
              intrinsics=np.asarray(calibration).reshape(-1, 3, 3),
              image_paths=np.asarray(images, dtype=str), depth_paths=np.asarray(depths, dtype=str),
              pair_infos=pair_infos)
-    summary = dict(backend=args.backend, seed=rules["seed"], resolution=[width, height],
+    summary = dict(backend=args.backend, sampling=sampling, seed=rules["seed"], resolution=[width, height],
                    candidates=sum(counts[f"{mode}_candidates"] for mode in modes), images=len(images),
                    accepted=counts["accepted"], low_overlap=counts["low_overlap"],
                    imbalance=counts["imbalance"],

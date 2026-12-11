@@ -132,3 +132,25 @@ def view_quality(depth, pose, calibration, limits):
     return dict(reason=reason, nearby_facade_fraction=nearby_facade,
                 close_center_fraction=close_center, valid_fraction=valid_fraction,
                 ground_fraction=ground_fraction)
+
+
+def _yaw_and_shift(pose, yaw_deg, shift):
+    rotation = pose[:3, :3]
+    center = -rotation.T @ pose[:3, 3] + shift
+    cosine, sine = np.cos(np.deg2rad(yaw_deg)), np.sin(np.deg2rad(yaw_deg))
+    world_yaw = np.array([[cosine, -sine, 0], [sine, cosine, 0], [0, 0, 1]])
+    result = np.eye(4)
+    result[:3, :3] = rotation @ world_yaw.T
+    result[:3, 3] = -result[:3, :3] @ center
+    return result
+
+
+def corner_candidates(base_poses, count, seed):
+    first, second = base_poses
+    rng = np.random.default_rng(seed)
+    for _ in range(count):
+        shared_yaw = rng.uniform(-12, 12)
+        dx, dy = rng.uniform(-.4, .4, 2)
+        second_yaw = rng.uniform(-12, 12)
+        yield ("wander", _yaw_and_shift(first, shared_yaw, np.zeros(3)),
+               _yaw_and_shift(second, shared_yaw + second_yaw, np.array([dx, dy, 0.])))

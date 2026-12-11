@@ -94,3 +94,35 @@ class ViewQualityTests(unittest.TestCase):
         roof = view_quality(depth, camera_pose([0, 0, 27], 0, 40, 0), k, limits)
         self.assertIsNone(roof["reason"])
         self.assertAlmostEqual(roof["ground_fraction"], 0.)
+
+
+class CornerSamplingTests(unittest.TestCase):
+    def test_corner_jitter_preserves_first_center_and_supports_independent_second_yaw(self):
+        from generation.geometry import corner_candidates
+
+        first = camera_pose([40, -12, 2], 4, -3, -110)
+        second = camera_pose([38, -9, 2], 4, -3, -75)
+        draws = list(corner_candidates([first, second], 128, 42))
+        repeat = list(corner_candidates([first, second], 128, 42))
+        def center(p):
+            return -p[:3, :3].T @ p[:3, 3]
+
+        def yaw_delta(p, base):
+            yaw = np.arctan2(p[2, 1], p[2, 0])-np.arctan2(base[2, 1], base[2, 0])
+            return (np.degrees(yaw)+180) % 360-180
+
+        self.assertEqual(len(draws), 128)
+        for (mode, a, b), (_, ra, rb) in zip(draws, repeat):
+            self.assertEqual(mode, "wander")
+            np.testing.assert_array_equal(a, ra)
+            np.testing.assert_array_equal(b, rb)
+            np.testing.assert_allclose(center(a), center(first))
+            offset = center(b) - center(second)
+            self.assertLessEqual(np.max(np.abs(offset[:2])), .4)
+            self.assertAlmostEqual(offset[2], 0)
+            shared = yaw_delta(a, first)
+            self.assertLessEqual(abs(shared), 12)
+            self.assertLessEqual(abs(yaw_delta(b, second) - shared), 12)
+            np.testing.assert_allclose(a[:3, 2], first[:3, 2])
+            np.testing.assert_allclose(b[:3, 2], second[:3, 2])
+        self.assertGreater(np.std([yaw_delta(b, second)-yaw_delta(a, first) for _, a, b in draws]), 3)
