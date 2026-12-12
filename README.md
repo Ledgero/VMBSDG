@@ -2,7 +2,6 @@
 <p align="center">
   <h1 align="center">Virtual Modeling-Based Synthetic Data Generation for Enhanced Visual Localization</h1>
   <p align="center">
-    <a href="https://scholar.google.com/citations?xx">Google Scholar</a>
     <a href="https://huggingface.co/ledgero/VMBSDG_roma">🤗 Hugging Face</a>
   </p>
 </p>
@@ -12,114 +11,46 @@
 
 <br/>
 
-## Setup/Install
+## SynLoc generation
 
-In your python environment (tested on Linux python 3.12), run:
+The [generation demo](generation/README.md) uses bundled OpenStreetMap extracts
+and executable modeling parameters to produce RGB-D frames, camera parameters,
+and filtered pairs. Its requirements and commands are documented separately.
 
-```bash
-uv pip install -e .
-```
+The [SynLoc dataset](https://doi.org/10.5281/zenodo.24595909) is available on
+Zenodo. Available model checkpoints are listed on the
+[SynLoc RoMa model page](https://huggingface.co/ledgero/VMBSDG_roma).
 
-or
+- [RoMa minReal0](https://huggingface.co/ledgero/VMBSDG_roma/blob/main/roma_minreal0-0.461-0.631-0.760.pth)
+- [RoMa minReal1](https://huggingface.co/ledgero/VMBSDG_roma/blob/main/roma_minreal1-0.471-0.639-0.768.pth)
 
-```bash
-uv sync
-```
+## RoMa evaluation on MegaDepth-1500
 
-You can also install `romatch` directly as a package from PyPI by
-
-```bash
-uv pip install romatch
-```
-
-## Pre-trained Weights
-
-Our pre-trained model weights are available on Hugging Face:
-
-🤗 **Hugging Face Hub**: [ledgero/VMBSDG_roma](https://huggingface.co/ledgero/VMBSDG_roma)
-
-You can download them programmatically:
-
-```python
-from huggingface_hub import hf_hub_download
-
-model_path = hf_hub_download(
-    repo_id="ledgero/VMBSDG_roma",
-    filename="model.ckpt"  # or the actual filename
-)
-```
-
-Or download manually from the [model page](https://huggingface.co/ledgero/VMBSDG_roma).
-
-## Demo / How to Use
-
-We provide two demos in the [demos folder](demo).
-Here's the gist of it:
-
-```python
-from romatch import roma_outdoor
-
-roma_model = roma_outdoor(device=device)
-
-# Match
-warp, certainty = roma_model.match(imA_path, imB_path, device=device)
-
-# Sample matches for estimation
-matches, certainty = roma_model.sample(warp, certainty)
-
-# Convert to pixel coordinates (RoMa produces matches in [-1,1]x[-1,1])
-kptsA, kptsB = roma_model.to_pixel_coordinates(matches, H_A, W_A, H_B, W_B)
-
-# Find a fundamental matrix (or anything else of interest)
-F, mask = cv2.findFundamentalMat(
-    kptsA.cpu().numpy(), kptsB.cpu().numpy(),
-    ransacReprojThreshold=0.2,
-    method=cv2.USAC_MAGSAC,
-    confidence=0.999999,
-    maxIters=10000
-)
-```
-
-**New**: You can also match arbitrary keypoints with RoMa. See [match_keypoints](romatch/models/matcher.py) in RegressionMatcher.
-
-## Evaluation
-
-To evaluate the model on MegaDepth-1500, run:
+Use a dedicated Python environment for evaluation. The evaluation requirements
+install the pinned upstream RoMa implementation and its benchmark.
 
 ```bash
-python eval/test_mega1500.py --model_path /path/to/downloaded/model.ckpt
+python -m pip install -r eval/requirements.txt
 ```
 
-Make sure you have downloaded the pre-trained weights (see [Pre-trained Weights](#pre-trained-weights)) and set up the dataset symlinks (see [Datasets](#datasets)) before running evaluation.
-
-## Datasets
-
-### SynLoc
-
-Run the [SynLoc generation demo](generation/README.md) to build a procedural street scene from real OpenStreetMap layouts, render RGB-D, and generate filtered pairs with Algorithm 1.
-
-Dataset link: [Baidu Netdisk](https://pan.baidu.com/s/1_2v912GbhjP0P7J-8GbcZg?pwd=pvjq)
-
-### MegaDepth
-
-We use depth maps provided in the [original MegaDepth dataset](https://www.cs.cornell.edu/projects/megadepth/) as well as undistorted images, corresponding camera intrinsics and extrinsics preprocessed by D2-Net. You can download them separately from the following links.
-
-### Build the dataset symlinks
-
-We symlink the datasets to the `data` directory under the main project directory.
+Prepare the images and five trusted scene-index files using the
+[MegaDepth-1500 benchmark instructions](https://github.com/Parskatt/DKM/blob/main/docs/benchmarks.md#megadepth-1500-loftr-split)
+and [LoFTR's index files](https://github.com/zju3dv/LoFTR/tree/master/assets/megadepth_test_1500_scene_info).
+Set `MEGADEPTH_ROOT` to the directory relative to which the index image paths
+resolve, `MEGA1500_INDEX_DIR` to the index directory, and `ROMA_CHECKPOINT`
+to the downloaded checkpoint. The following commands validate those inputs
+and then write the benchmark metrics. The backbone is downloaded by RoMa
+if local DINOv2 weights are not supplied via `--dinov2-path`.
 
 ```bash
-# MegaDepth
-# -- train and test dataset (train and test share the same dataset)
-ln -sv /path/to/megadepth/phoenix /path/to/megadepth_d2net/Undistorted_SfM /path/to/project/data/megadepth/train
-ln -sv /path/to/megadepth/phoenix /path/to/megadepth_d2net/Undistorted_SfM /path/to/project/data/megadepth/test
-
-# -- dataset indices
-ln -s /path/to/megadepth_indices/* /path/to/project/data/megadepth/index
-
-# SynLoc
-ln -s /path/to/SynLoc_train/* /path/to/project/data/SynLoc/train
+python eval/test_mega1500.py --data-root "${MEGADEPTH_ROOT:?}" \
+  --index-dir "${MEGA1500_INDEX_DIR:?}" --check-inputs
+python eval/test_mega1500.py --data-root "${MEGADEPTH_ROOT:?}" \
+  --index-dir "${MEGA1500_INDEX_DIR:?}" --model-path "${ROMA_CHECKPOINT:?}" \
+  --output results/mega1500.json
 ```
+
+For a basic matcher example, see the [upstream RoMa demos](https://github.com/Parskatt/RoMa/tree/4dcc287786ddced3fbd17e5c42aded0d06b9b2bc/demo).
 
 ## Settings
 
@@ -138,19 +69,8 @@ You can also change this later by modifying:
 
 ## Training
 
-1. First follow the instructions provided here: https://github.com/Parskatt/DKM for downloading and preprocessing datasets.
-2. Run the relevant experiment, e.g.,
-
-```bash
-torchrun --nproc_per_node=4 --nnodes=1 --rdzv_backend=c10d experiments/roma_outdoor.py
-```
-
-## Testing
-
-```bash
-python experiments/roma_outdoor.py --only_test --benchmark mega-1500
-```
-
+For the standard RoMa training procedure, see the
+[upstream instructions](https://github.com/Parskatt/RoMa#reproducing-results).
 ## License
 
 All our code except DINOv2 is MIT license.
